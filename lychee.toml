@@ -1,1 +1,5 @@
-exclude = ["^https?://mcp[.]cloudflare[.]com/mcp$"]
+exclude = [
+  "^https?://mcp[.]cloudflare[.]com/mcp$",
+  # Internal gateway; unreachable off the corporate network.
+  "^https?://ai-gateway[.]hiive[.]network/",
+]

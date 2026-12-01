@@ -19,3 +19,7 @@ indent_size = unset
 [dotfiles/ssh/config.tmpl]
 indent_style = tab
 indent_size = unset
+
+# omp rewrites its config without a trailing newline.
+[dotfiles/omp/agent/config.yml]
+insert_final_newline = unset

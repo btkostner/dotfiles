@@ -13,7 +13,10 @@ fail_fast = false
 local linters = new Mapping {
   // --- file hygiene ---------------------------------------------------
   ["trailing-whitespace"] = Builtins.trailing_whitespace
-  ["newlines"] = Builtins.newlines
+  // omp rewrites its config without a trailing newline.
+  ["newlines"] = (Builtins.newlines) {
+    exclude = List("dotfiles/omp/agent/config.yml")
+  }
   ["mixed-line-ending"] = Builtins.mixed_line_ending
   ["byte-order-marker"] = Builtins.byte_order_marker
   ["check-case-conflict"] = Builtins.check_case_conflict
