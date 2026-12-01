@@ -390,6 +390,7 @@ $env.config = {
 
 source ./scripts/gh-npm.nu
 source ./scripts/mise.nu
+source ./scripts/omp.nu
 source ./scripts/prompt.nu
 source ./scripts/zoxide.nu
 def --wrapped kubectl [...args: string] {
