@@ -10,7 +10,7 @@ modelRoles:
   memory: local/lfm2-1.2b
   smol: openai-codex/gpt-6-luna
   advisor: openai-codex/gpt-6.1-sol:auto
-  default: anthropic/claude-opus-5-5
+  default: openai-codex/gpt-6.2-sol
 symbolPreset: nerd
 composer:
   shape: pi

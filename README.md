@@ -109,10 +109,10 @@ under `[dotfiles]`:
 **Rendered files are copies, not links.** Editing the deployed file does not
 edit this repo — edit the `.tmpl` and re-apply, or use `mise dot edit`.
 
-**Rex Beta is being tested as a full Ghostty replacement.** It requires manual
-installation because the beta is not managed by mise. Install the app as
-`/Applications/Rex Beta.app`; the Dock configuration and workspace preferences
-are managed here after that.
+**Rex is the macOS terminal.** Install the stable release from
+[Superlogical](https://www.superlogical.com/rex) as `/Applications/Rex.app`.
+This repository manages the Dock pin and workspace preferences, not the app
+installation.
 
 ## Secrets
 

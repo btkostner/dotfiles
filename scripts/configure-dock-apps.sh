@@ -16,7 +16,7 @@ for app in \
   "/System/Applications/Music.app" \
   "/System/Applications/Notes.app" \
   "/Applications/Zed.app" \
-  "/Applications/Rex Beta.app" \
+  "/Applications/Rex.app" \
   "/System/Applications/System Settings.app"; do
   [ -d "$app" ] && dockutil --add "$app" --no-restart
 done

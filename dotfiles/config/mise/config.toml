@@ -13,6 +13,7 @@ trusted_config_paths = [
 # self-update compiled out, which is why this repo no longer installs it from
 # there. Checks are throttled by auto_update_check_duration, default 7d.
 auto_update = true
+github.credential_command = "gh auth token"
 
 # Languages and their package managers only. Everything else — the shell, the
 # prompt, the CLI tools — comes from Homebrew or apt via [bootstrap.packages].
