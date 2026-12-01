@@ -1,5 +1,1 @@
-credentials_helper "1password" {
-  args = [
-    "app.terraform.io=op://Employee/o3drdk2ztp7okfiax3pht6oeum/credential",
-  ]
-}
+credentials_helper "1password" {}
