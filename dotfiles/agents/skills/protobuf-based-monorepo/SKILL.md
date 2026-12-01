@@ -3,6 +3,8 @@ name: protobuf-based-monorepo
 description: "Design and maintain polyglot protobuf monorepos with feature-owned files and services, standard RPC and validation libraries, proven Workers integration, compatible migrations, per-language generated bindings, mise, and hk."
 ---
 
+# Protobuf-based monorepo
+
 This is a structural pattern, not one project's history. It generalizes what
 worked in a production monorepo (a Rust server, a SwiftUI client, a Svelte
 client, protobuf as the contract between them) into a template for starting a
@@ -284,9 +286,9 @@ on the same date. The file-splitting guidance generalizes the ownership decision
 ## mise: monorepo task orchestration
 
 Root `mise.toml` sets `monorepo_root = true` and
-`config_roots = ["packages/*"]` under `[monorepo]`, so mise discovers every package's own
-`mise.toml`. The root composes standard workflows by declaring `depends` on
-namespaced package tasks — it does not reimplement package logic:
+`config_roots = ["packages/*"]` under `[monorepo]`, so mise discovers every
+package's own `mise.toml`. The root composes standard workflows by declaring
+`depends` on namespaced package tasks — it does not reimplement package logic:
 
 ```toml
 [tasks.build]
@@ -455,9 +457,10 @@ understands the others.
 ## Bootstrap checklist for a new project in this shape
 
 1. Map feature ownership, callers, authentication, and routes. Reuse the proven
-   runtime setup; prove only changed assumptions. Create the schema package: `.proto` files, lint/breaking config, codegen
-   config targeting one `generated`-named, gitignored output directory per
-   consuming language's sibling package.
+   runtime setup; prove only changed assumptions. Create the schema package:
+   `.proto` files, lint/breaking config, codegen config targeting one
+   `generated`-named, gitignored output directory per consuming language's
+   sibling package.
 2. Create one binding package per consuming language. Write its single
    entrypoint file before generating anything, wire its `build` to depend on the
    schema package's `generate` task.
