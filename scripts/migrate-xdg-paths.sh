@@ -86,7 +86,6 @@ mkdir -p \
   "$HOME/.config/go" \
   "$HOME/.config/npm" \
   "$HOME/.config/kube" \
-  "$HOME/.config/terraform" \
   "$HOME/.config/pip" \
   "$HOME/.local/share/cargo" \
   "$HOME/.local/share/rustup" \

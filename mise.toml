@@ -167,9 +167,10 @@ state = "absent"
 state = "absent"
 recursive = true
 
-[bootstrap.directories."~/.config/terraform"]
+# The 1Password credentials helper supplies Terraform tokens; Terraform reads
+# this file first, so any host left in it would bypass the helper.
+[bootstrap.files."~/.terraform.d/credentials.tfrc.json"]
 state = "absent"
-recursive = true
 
 # ---------------------------------------------------------------------------
 # Repos
@@ -191,7 +192,7 @@ program = "/bin/sh"
 args = [
   "-c",
   '''
-  launchctl unsetenv TF_CLI_CONFIG_FILE
+  launchctl setenv TF_CLI_CONFIG_FILE "$HOME/.config/terraform/terraform.rc"
   launchctl setenv XDG_CACHE_HOME "$HOME/.cache"
   launchctl setenv XDG_CONFIG_HOME "$HOME/.config"
   launchctl setenv XDG_DATA_HOME "$HOME/.local/share"
@@ -217,7 +218,6 @@ args = [
   launchctl setenv NPM_CONFIG_PREFIX "$HOME/.local/share/npm"
   launchctl setenv KUBECONFIG "$HOME/.config/kube/config"
   launchctl setenv GH_CONFIG_DIR "$HOME/.config/gh"
-  launchctl setenv TF_CLI_CONFIG_FILE "$HOME/.config/terraform/terraform.rc"
   launchctl setenv TF_PLUGIN_CACHE_DIR "$HOME/.cache/terraform/plugin-cache"
   launchctl setenv PIP_CACHE_DIR "$HOME/.cache/pip"
   launchctl setenv PYTHONPYCACHEPREFIX "$HOME/.cache/python"
@@ -333,6 +333,12 @@ AppleShowAllExtensions = true
 # Zed has no setting that picks a default agent, so this rebinds the agent
 # panel's new-thread key to omp. See the README.
 "~/.config/zed/keymap.json" = "dotfiles/config/zed/keymap.json"
+
+"~/.config/terraform/terraform.rc" = "dotfiles/config/terraform/terraform.rc"
+
+# Terraform only searches ~/.terraform.d/plugins for credentials helpers and
+# ignores symlinked files inside it, so the directory itself is the link.
+"~/.terraform.d/plugins" = "dotfiles/terraform.d/plugins"
 
 # Link common agent skill files
 [dotfiles."~/.agents"]
