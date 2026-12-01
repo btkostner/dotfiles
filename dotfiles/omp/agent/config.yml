@@ -10,7 +10,7 @@ modelRoles:
   memory: local/lfm2-1.2b
   smol: openai-codex/gpt-6-luna
   advisor: openai-codex/gpt-6.1-sol:auto
-  default: openai-codex/gpt-6.1-sol
+  default: anthropic/claude-opus-5-5
 symbolPreset: nerd
 composer:
   shape: pi
@@ -50,7 +50,7 @@ marketplace:
 power:
   sleepPrevention: idle
 features:
-  unexpectedStopDetection: smart
+  unexpectedStopDetection: mechanical
 compaction:
   experimentalContextManagement: true
   handoffSaveToDisk: true
@@ -85,3 +85,5 @@ inlineToolDescriptors: auto
 autoResume: false
 update:
   auto: true
+browser:
+  relay: true

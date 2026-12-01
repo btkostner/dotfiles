@@ -24,6 +24,9 @@ default_mode = "symlink"
 # ---------------------------------------------------------------------------
 
 [bootstrap.packages]
+"brew:bat" = { version = "latest", os = "macos" }
+"apt:bat" = { version = "latest", os = "linux" }
+
 "brew:curl" = { version = "latest", os = "macos" }
 "apt:curl" = { version = "latest", os = "linux" }
 

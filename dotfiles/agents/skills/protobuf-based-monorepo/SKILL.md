@@ -1,6 +1,6 @@
 ---
 name: protobuf-based-monorepo
-description: "Reference pattern and bootstrap checklist for a polyglot monorepo built around a protobuf contract, per-language generated bindings, mise task orchestration, and hk lint composition. Use when scaffolding a new project with one backend server and multiple native clients sharing a wire contract, or when extending an existing project that already follows this pattern."
+description: "Design and maintain polyglot protobuf monorepos with feature-owned files and services, standard RPC and validation libraries, proven Workers integration, compatible migrations, per-language generated bindings, mise, and hk."
 ---
 
 This is a structural pattern, not one project's history. It generalizes what
@@ -55,9 +55,9 @@ flowchart TD
 ## The protobuf-contract pattern
 
 The schema package (e.g. `sophia-proto`) holds `.proto` files and codegen config
-and nothing else derived. One codegen invocation (`buf generate`, or your
-generator's equivalent) fans out into every consuming language's binding
-package, writing into a directory that is:
+and nothing else derived. Generation covers every consuming language. Each
+binding package can own its generator configuration while reading the same
+schema source. Generated output goes into a directory that is:
 
 - **always the same name** across every binding package (pick one, e.g.
   `generated`; avoid a name that collides with a language keyword — `gen` is
@@ -73,7 +73,7 @@ touching consumers:
 
 | Language | Hand-written entrypoint | Pattern |
 | --- | --- | --- |
-| Rust | `src/lib.rs` | `include!`s the generated modules, re-exports flat under a clean namespace. Crate name and `[lib] name` MAY differ — document which one consumers actually import. |
+| Rust | `src/lib.rs` | `include!`s the generated modules, preserves versioned feature namespaces under stable imports. Crate name and `[lib] name` MAY differ — document which one consumers actually import. |
 | TypeScript | `src/index.ts` | `export * from` each generated file; package ships source directly via its `exports` map rather than a compiled `dist/`. |
 | Swift | `Package.swift` | If the SwiftPM target's `path` points straight at the generated directory, there is no separate re-export file — the generated code *is* the module, and consumers see the generator's own type names. |
 
@@ -92,10 +92,199 @@ state a client needs to follow live. No client-streaming, no bidirectional
 streams. This keeps every client's transport code identical in shape and avoids
 the reconnect/resume complexity bidi streaming invites.
 
+## Design contracts by feature before adding methods
+
+Define an ownership map first: feature, state owner, methods, callers, credentials,
+and public routes. Group a feature's reads and writes in the same service. Avoid
+catch-all `IngestService`, `QueryService`, `InputService`, or `OutputService`
+boundaries. Those names describe traffic direction, not a stable domain owner.
+A feature's ordinary reads belong with that feature; a distinct Analytics service
+can own cross-feature history, trends, and derived analysis.
+
+For example, a CI product can have Fast Lane, Native CI, BYO CI, Reports, and
+Analytics services. A private Execution service can own script execution without
+owning run state. These are examples, not mandatory services for other products.
+Do not create a service for every screen, table, HTTP verb, or external provider.
+A shared process can implement several feature services. Split deployments only
+when ownership, isolation, scaling, or operational requirements justify it.
+
+### Protobuf packages, files, and imports
+
+Use a versioned package per feature, such as `product.reports.v1`, with a matching
+path. Keep service definitions, method-specific envelopes, and feature-owned
+models together while the feature is small. Split a large feature into cohesive
+files within that same package, not a new package per message:
+
+```text
+proto/product/
+  reports/v1/
+    reports.proto          ReportsService and its method request/response messages
+    report.proto           report models shared by this feature's methods
+    upload.proto           upload models, if large enough to need their own file
+  analytics/v1/
+    analytics.proto        AnalyticsService and its method request/response messages
+  common/v1/
+    repository.proto       only if consumers need the same repository identity contract
+```
+
+File size alone is not the boundary. Keep a method's request and response with
+its service unless a real cohesive group requires another file. Give each
+ordinary method its own `MethodRequest` and `MethodResponse`, including dedicated
+empty messages when they may grow. Do not reuse a resource model as the RPC
+request or use one generic response envelope for unrelated methods.
+
+A message belongs to the feature that owns its meaning and evolution. Import
+that public contract when another feature needs the same concept. Extract a
+shared package only for concepts with the same semantics, validation, ownership,
+and compatibility needs across consumers. Similar fields do not prove a shared
+concept. Avoid a growing `common.proto`, duplicated authoritative models, cyclic
+imports, and dependencies on another feature's method-specific envelopes. Keep
+shared model dependencies small and directional. Use standard well-known types
+for timestamps, durations, and other matching semantics instead of inventing
+local equivalents. Preserve language namespaces in binding entrypoints; do not
+flatten all feature messages into one namespace with colliding names.
+
+Do not mirror database tables or an external provider's full payload schema into
+the public API. An integration library verifies and parses provider-native data,
+then maps it into provider-neutral feature inputs. For signed webhooks, verify
+original bytes before parsing or effects. Keep parsing independent of platform
+request types. A GitHub webhook does not require a public GitHub protobuf service.
+
+## Use standard libraries and reuse proven runtime support
+
+Use established protobuf generators, Connect client/server runtimes, HTTP mapping
+conventions, and schema-validation libraries before writing custom equivalents.
+Generated messages alone do not supply an RPC transport. Do not build a second
+hand-written method registry, client codec, error format, or validation convention
+when the selected ecosystem already supplies it. Share pure integration and auth
+code as libraries where needed; sharing code does not require another network
+service or shared access to production credentials.
+
+Select one compatible protobuf runtime, RPC runtime, and generator family per
+language. Pin their versions together. Do not add a second incompatible message
+runtime solely to obtain validation or one adapter. For Rust, evaluate the
+existing Buffa, Connect, and Protovalidate ecosystem before writing equivalents.
+
+### Reuse the proven Workers implementation; do not repeat the initial PoC
+
+The project owner confirms that cloud-ci's existing protobuf API code works on
+Cloudflare Workers (2026-11-23). Use that implementation as a proven reference,
+not an open feasibility question. Older design documents can still call runtime
+support unverified; that historical label does not override the owner's result.
+
+For a new Workers project, reuse the known working integration, dependency and
+feature versions, code-generation options, request/response adaptation, and
+principal propagation from the working source and lockfiles. Relevant reference
+paths are `packages/cloud-ci-proto-rust/{Cargo.toml,Cargo.lock,buf.gen.yaml}`,
+`packages/cloud-ci-worker/{Cargo.toml,Cargo.lock}`, and the Worker transport and
+service handlers. The inspected binding manifest declares Buffa and Buffa types
+0.9.2 with JSON support; the lockfiles establish resolved versions. Do not treat
+that manifest range as a complete exact-version support matrix.
+
+Run a normal integration smoke check in the new project. Do not schedule another
+broad Workers feasibility spike for the same supported setup. Repeat only the
+proof affected by a material change: a different runtime or generator, changed
+dependency features/versions, hosting target, streaming mode, HTTP mapping, or
+authentication boundary. A working custom transport does not by itself prove an
+unrelated replacement library, and native Tower support alone does not prove a
+new Workers adapter. Verify only the changed assumptions.
+
+For those changes, exercise generated clients through the actual hosting
+boundary, required binary/JSON encoding, structured errors, metadata, principal
+propagation, and required streaming. Include supported released clients and
+private invocation paths when replacing a transport. If a replacement fails,
+retain the working transport and continue independent feature-boundary work.
+After a proved replacement and caller migration, remove replaced custom code;
+do not keep two permanent conventions.
+
+### Validation belongs in the contract, authority does not
+
+Declare shared identifier, presence, length, range, and cross-field constraints
+with `buf.validate` / Protovalidate when supported. Prefer standard constraints;
+use CEL only for rules they cannot express clearly. Compile or check constraints
+during generation/build. Validate decoded requests at service entry before any
+effect; return structured `InvalidArgument` field violations. Client validation
+can improve feedback but never replaces server validation.
+
+Authorization, resource existence, revocation, ownership, and legal state
+transitions remain application checks. A shared verifier can establish immutable
+credential claims, but the state owner must enforce current authority. Never let
+public headers impersonate a trusted internal principal.
+
+### Protobuf is not every HTTP protocol
+
+Use `/<fully-qualified-service>/<Method>` for Connect. Package versions already
+identify the API version; do not add an `/api/v1` tree without a distinct need.
+Treat service prefixes as routing and authentication policy boundaries.
+
+Use `google.api.http` bindings and `google.api.HttpBody` when a typed operation
+must also return a raw browser resource. An annotation does not implement HTTP
+mapping. Verify path/query mapping, raw bytes and content type, GET/HEAD, cache
+and conditional behavior, and errors in the actual adapter. A normal Connect
+call still uses Connect encoding. `BytesValue` does not mean a raw HTTP body.
+
+Keep bulk transfers, static report sites, range requests, and protocols such as
+OCI on their appropriate HTTP paths. Typed RPC can control a transfer without
+buffering all content in a protobuf message. Preserve content-origin isolation
+for untrusted HTML. Review route, gateway, Access/WAF, and authorization policy
+when service paths change; a blanket machine-access bypass is not sufficient.
+
+## Compatibility is wider than protobuf wire compatibility
+
+Run Buf STANDARD lint, formatting checks, and mandatory breaking checks against
+an available trunk baseline in CI. Do not cache a breaking result against a
+moving branch. Prefer FILE-level compatibility for public generated APIs unless
+an explicit policy selects otherwise; WIRE_JSON alone does not protect all
+file, symbol, and generated-import consumers. Keep exceptions narrow and
+justified. Do not impose unary-only lint rules without assessing real streaming
+requirements.
+
+Service/package names, method paths, generated imports, HTTP behavior, credentials,
+and policy are contracts too. Moving an RPC to a new feature service is not an
+additive rename for an installed client, even when its messages are unchanged.
+Before migration, inventory each method, caller, released supported version,
+issuer/auth checks, route, and retirement rule. Unknown client inventory is not
+permission to break clients.
+
+Add feature contracts, migrate maintained callers, and preserve supported public
+routes with thin compatibility adapters into the same feature implementation.
+Adapters must preserve verified principals and authorization, not introduce a
+second state owner. Remove them only under an explicit support/retirement policy
+with released-client migration evidence. Distinguish this temporary external
+compatibility from permanent duplicate internal transport implementations.
+
+Keep one writer per authoritative entity through extraction. Inputs enqueue
+observations; the owner re-reads current state and decides. If a process boundary
+is needed, publish versioned facts with stable event IDs, sufficient consumer
+data, and revisions where ordering matters. Define duplicate handling. Do not
+replace local ownership with routine cross-service state reads or let composition
+services write source-feature state. A cutover must fence old credentials,
+callbacks, and writers before new authority starts.
+
+## Contract design acceptance checklist
+
+Before adding the first substantial feature, verify:
+
+- Each method has a feature owner, caller, auth boundary, and method-specific
+  request/response. Files and imports follow domain ownership, not traffic direction.
+- Shared messages have shared semantics; provider payloads stay in integration code.
+- Reuse the proven runtime setup and smoke-check the integration. Prove only
+  changed runtime assumptions, including errors, auth context, and streaming.
+- Schema validation works at the server boundary and is distinct from authorization.
+- Raw HTTP paths implement their declared semantics; annotations alone are not proof.
+- Lint, format, and breaking checks actually run in CI, not just exist as tasks.
+- Migration covers released clients, route policy, and single-writer authority.
+
+These lessons come from cloud-ci's API redesign plans, reviewed 2026-11-23:
+`docs/design/api-contracts.md` and `docs/design/scale-architecture.md`. The feature
+boundaries are plans, not a claim that the full migration is deployed. Workers
+compatibility of the existing implementation is confirmed by the project owner
+on the same date. The file-splitting guidance generalizes the ownership decisions.
+
 ## mise: monorepo task orchestration
 
 Root `mise.toml` sets `monorepo_root = true` and
-`config_roots = ["packages/*"]`, so mise discovers every package's own
+`config_roots = ["packages/*"]` under `[monorepo]`, so mise discovers every package's own
 `mise.toml`. The root composes standard workflows by declaring `depends` on
 namespaced package tasks — it does not reimplement package logic:
 
@@ -164,7 +353,9 @@ Conventions worth keeping, none of them universal:
 
 ## Server package
 
-One package owns domain logic end-to-end: reconciling/deriving state, talking to
+Start with one server package when that fits the product. Keep feature ownership
+explicit inside it; a service does not require a separate deployment. The server
+owns domain logic end-to-end: reconciling/deriving state, talking to
 whatever external systems the product integrates with, and serving the RPC
 contract generated by the schema package. Conventions worth keeping from a Rust
 example of this shape:
@@ -263,13 +454,15 @@ understands the others.
 
 ## Bootstrap checklist for a new project in this shape
 
-1. Create the schema package: `.proto` files, lint/breaking config, codegen
+1. Map feature ownership, callers, authentication, and routes. Reuse the proven
+   runtime setup; prove only changed assumptions. Create the schema package: `.proto` files, lint/breaking config, codegen
    config targeting one `generated`-named, gitignored output directory per
    consuming language's sibling package.
 2. Create one binding package per consuming language. Write its single
    entrypoint file before generating anything, wire its `build` to depend on the
    schema package's `generate` task.
-3. Root `mise.toml`: `monorepo_root = true`, `config_roots = ["packages/*"]`,
+3. Root `mise.toml`: `monorepo_root = true`, and
+   `config_roots = ["packages/*"]` under `[monorepo]`;
    compose `build`/ `check`/`fix`/`test`/`dev` over the packages that exist so
    far.
 4. Root `hk.pkl`: `subprojects = List("packages/*")`, plus whatever repo-wide,
