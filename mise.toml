@@ -172,6 +172,14 @@ recursive = true
 [bootstrap.files."~/.terraform.d/credentials.tfrc.json"]
 state = "absent"
 
+# Left by the old warp.nu prompt hook, which ca-bundle replaced.
+[bootstrap.files."~/.config/nushell/scripts/warp.nu"]
+state = "absent"
+
+[bootstrap.directories."~/.cache/warp"]
+state = "absent"
+recursive = true
+
 # ---------------------------------------------------------------------------
 # Repos
 # ---------------------------------------------------------------------------
@@ -241,6 +249,19 @@ args = [
 ]
 run_at_load = true
 keep_alive = false
+
+# Publishes the CA variables to GUI apps. The interval picks up a Zero Trust
+# org switch or a rotated CA; ca-bundle exits early while the bundle is fresh.
+[bootstrap.macos.launchd.agents.caBundle]
+program = "/bin/sh"
+args = ["-c", '''
+  "$HOME/.local/bin/ca-bundle" env | while IFS== read -r name value; do
+    launchctl setenv "$name" "$value"
+  done
+  ''']
+run_at_load = true
+start_interval = 300
+stderr_path = "~/Library/Logs/ca-bundle.err.log"
 
 # The Homebrew formula supplies binaries only; launchd owns the long-running
 # daemon so bootstrap does not depend on a brew services LaunchAgent.
@@ -339,6 +360,8 @@ AppleShowAllExtensions = true
 # Terraform only searches ~/.terraform.d/plugins for credentials helpers and
 # ignores symlinked files inside it, so the directory itself is the link.
 "~/.terraform.d/plugins" = "dotfiles/terraform.d/plugins"
+
+"~/.local/bin/ca-bundle" = "dotfiles/local/bin/ca-bundle"
 
 # Link common agent skill files
 [dotfiles."~/.agents"]

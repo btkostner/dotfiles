@@ -119,7 +119,8 @@ jobs:
           test -L "${HOME}/.editorconfig"
           test -L "${HOME}/.gitconfig"
           test -L "${HOME}/.config/nushell/config.nu"
-          test -L "${HOME}/.config/nushell/scripts/warp.nu"
+          test -L "${HOME}/.config/nushell/scripts/prompt.nu"
+          test -L "${HOME}/.local/bin/ca-bundle"
 
           # rendered, so regular files rather than links
           test -f "${HOME}/.ssh/config" && test ! -L "${HOME}/.ssh/config"

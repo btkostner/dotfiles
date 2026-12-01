@@ -1,0 +1,126 @@
+#!/bin/sh
+# Builds one CA bundle for CLI tools: the macOS system roots plus every
+# TLS-intercepting CA on this Mac (each Cloudflare Zero Trust org WARP has
+# installed, and Aikido Endpoint). Most CA variables replace a tool's whole
+# trust store, so pointing them at the Cloudflare CA alone breaks every domain
+# Gateway does not inspect; this bundle verifies both, with WARP on or off.
+#
+#   ca-bundle          rebuild if stale, print the bundle path
+#   ca-bundle --force  rebuild, print the bundle path
+#   ca-bundle env      rebuild if stale, print NAME=PATH for every CA variable
+set -eu
+
+# Shell startup runs this, and every exec costs tens of milliseconds under
+# endpoint monitoring, so the fresh path uses shell builtins only.
+[ -r /System/Library/Keychains/SystemRootCertificates.keychain ] || exit 0
+
+BUNDLE="${XDG_DATA_HOME:-$HOME/.local/share}/certs/ca-bundle.pem"
+SYSTEM_ROOTS=/System/Library/Keychains/SystemRootCertificates.keychain
+SYSTEM_KEYCHAIN=/Library/Keychains/System.keychain
+CLOUDFLARE_DIR="/Library/Application Support/Cloudflare"
+AIKIDO_CA="/Library/Application Support/AikidoSecurity/EndpointProtection/run/endpoint-protection-proxy-ca-crt.pem"
+# Pkl has no CA variable. Files in this directory replace its built-in roots.
+PKL_CACERT="$HOME/.pkl/cacerts/ca-bundle.pem"
+
+VARS="
+AWS_CA_BUNDLE
+BUNDLE_SSL_CA_CERT
+CARGO_HTTP_CAINFO
+CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE
+CURL_CA_BUNDLE
+DENO_CERT
+GIT_SSL_CAINFO
+GRPC_DEFAULT_SSL_ROOTS_FILE_PATH
+HEX_CACERTS_PATH
+HTTPLIB2_CA_CERTS
+NODE_EXTRA_CA_CERTS
+NPM_CONFIG_CAFILE
+PIP_CERT
+REQUESTS_CA_BUNDLE
+SSL_CERT_FILE
+YARN_CA_FILE_PATH
+"
+
+# One path per line, in bundle order. Each Zero Trust org WARP enrolls in
+# leaves its Gateway CA in installed_certs/ and the System keychain, so
+# switching between orgs changes this list and triggers a rebuild.
+sources() {
+  printf '%s\n' "$SYSTEM_ROOTS" "$SYSTEM_KEYCHAIN"
+  for f in "$CLOUDFLARE_DIR/installed_cert.pem" "$CLOUDFLARE_DIR"/installed_certs/*.pem "$AIKIDO_CA"; do
+    if [ -r "$f" ]; then printf '%s\n' "$f"; fi
+  done
+}
+
+is_stale() {
+  [ -s "$BUNDLE" ] || return 0
+  recorded=""
+  while IFS= read -r line; do
+    case "$line" in
+    "# Source: "*) recorded="$recorded${line#"# Source: "}
+" ;;
+    "# "*) ;;
+    *) break ;;
+    esac
+  done <"$BUNDLE"
+  [ "$recorded" = "$(sources)
+" ] || return 0
+  # The loop fails as soon as a source is newer than the bundle.
+  ! sources | while IFS= read -r src; do
+    if [ "$src" -nt "$BUNDLE" ]; then exit 1; fi
+  done
+}
+
+export_source() {
+  case "$1" in
+  "$SYSTEM_ROOTS") security find-certificate -a -p "$1" ;;
+  "$SYSTEM_KEYCHAIN") security find-certificate -a -c "Gateway CA - Cloudflare" -p "$1" || true ;;
+  *) cat "$1" ;;
+  esac
+}
+
+build() {
+  mkdir -p "$(dirname "$BUNDLE")"
+  # Same directory as the bundle, so the final mv is an atomic rename.
+  tmp="$(mktemp "$BUNDLE.XXXXXX")"
+  trap 'rm -f "$tmp"' EXIT
+  srcs="$(sources)"
+  {
+    echo "# Built by ca-bundle on $(date '+%Y-%m-%d %H:%M:%S %Z')"
+    printf '%s\n' "$srcs" | sed 's/^/# Source: /'
+    printf '%s\n' "$srcs" | while IFS= read -r src; do
+      echo
+      export_source "$src"
+      echo
+    done
+  } >"$tmp"
+  # Keep the old bundle if the roots export failed: without the system roots
+  # every domain that is not intercepted would fail.
+  [ "$(grep -c 'BEGIN CERTIFICATE' "$tmp")" -gt 100 ] || {
+    echo "ca-bundle: system roots export failed; keeping $BUNDLE" >&2
+    return 1
+  }
+  chmod 644 "$tmp"
+  mv -f "$tmp" "$BUNDLE"
+  trap - EXIT
+}
+
+case "${1:-}" in
+--force) build ;;
+"" | env) if is_stale; then build || [ -s "$BUNDLE" ]; fi ;;
+*)
+  echo "usage: ca-bundle [--force | env]" >&2
+  exit 2
+  ;;
+esac
+
+[ -s "$BUNDLE" ] || exit 1
+if [ ! -L "$PKL_CACERT" ]; then
+  mkdir -p "${PKL_CACERT%/*}"
+  ln -sfn "$BUNDLE" "$PKL_CACERT"
+fi
+
+if [ "${1:-}" = env ]; then
+  for var in $VARS; do echo "$var=$BUNDLE"; done
+else
+  echo "$BUNDLE"
+fi
