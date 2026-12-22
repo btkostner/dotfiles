@@ -65,9 +65,49 @@ for unrelated packages or load environment files manually in each task.
 | `deploy` | Deploy to an explicit `--target`. Require the flag and hide the task to avoid accidental runs. |
 | `plan` | Show planned infrastructure changes without applying them. Use in infrastructure repos. |
 
-Prefer `generate`, `dev`, and `e2e` for code generation, development servers,
-and end-to-end tests. Type checking belongs in hk; do not add a separate
-`typecheck` task. Do not add successful no-op tasks for missing operations.
+Use `generate` for code generation and `dev` for an interactive app or
+demo. Use `check` and `fix` for formatting and type checks; do not add
+separate `format`, `typecheck`, or `test:pre-push` tasks.
+
+### Development builds and watch mode
+
+Keep `build` finite by default. Use `mise watch <workspace>:build` for a
+standalone package rebuild loop. Consider `build --watch` as the standard
+entry point for app development: an app's `dev` task can prepare upstream
+artifacts once, then start a watcher alongside the dev server. The watcher
+must rebuild affected dependencies in graph order so changes reach the
+app through its normal package imports.
+
+Do not put a long-running watcher in `depends`; it blocks the consumer.
+Keep the initial build as a finite prerequisite. Run `mise watch` against
+the same upstream build task, not the production app build. Keep normal
+build caching on so unchanged dependencies skip, but do not cache the
+long-running watch session.
+
+Use one lifecycle owner for the watcher and dev server. Mise's
+`run = [{ parallel = [...] }]` can start both, but it waits for all entries.
+It is not sufficient if a clean server exit leaves the watcher running or
+a failure leaves grandchildren. Verify clean exit, child failure, and
+Ctrl-C. The experimental `daemons` property is for a shared process that
+can outlive the task; `wait_for` only orders existing tasks.
+
+With mise 2026.12.0, root-anchored `global_inputs` such as `/mise.toml` can
+resolve outside the repository for `mise watch`. Do not watch filesystem
+root or remove the anchor without checking affected selection: in the
+pilot, an unanchored name made a child manifest select unrelated apps. An
+explicit repo-scoped `--glob` and `--watch` override can bound events while
+mise still selects and runs the upstream build graph. Exclude generated
+outputs. Verify that an unrelated edit does not rebuild healthy outputs
+and that a leaf edit rebuilds through an intermediate package.
+
+Use one `test` task per workspace. Split Vitest projects only where their
+runtime, aliases, or setup differ. Use one `e2e` task and forward runner
+arguments after `--`. Read `CI` by default; use `--ci` and `--no-ci` to
+override instead of adding `e2e:ci`. Use opt-in projects for integrations
+that need separate credentials or services. Use `smoke` only for checks
+against a deployment. Keep source tests independent of deployable builds
+unless they consume a declared build output. Keep app-specific runner
+choices in the workspace. Do not add no-op tasks for unsupported operations.
 
 Add `migrate` and `deploy` only where they apply. Document the supported
 targets and reject unknown values. Target selection does not grant access
@@ -96,14 +136,16 @@ The repo configuration must load even when `.env` does not exist.
 
 Install repository-local hk hooks from mise's `postinstall` hook. Skip it
 when `CI` is set, including when the variable is set to an empty string.
-Do not change global Git configuration. A single-project config includes:
+Do not change global Git configuration. Keep `HK_MISE=1` for normal
+mise-integrated hk checks. If pre-commit must run without mise or dependency
+preparation, use a native hook for that entry point only:
 
 ```toml
 [env]
 HK_MISE = "1"
 
 [hooks]
-postinstall = 'if [ "${CI+x}" != x ]; then hk install --mise; fi'
+postinstall = 'if [ "${CI+x}" != x ]; then HK_MISE=0 hk install; fi'
 
 [settings]
 experimental = true
@@ -126,6 +168,12 @@ packages. Do not add an install command to every task or directory-change hook.
 [deps.pnpm]
 auto = true
 ```
+
+For a pnpm monorepo, declare required installation directories as outputs:
+`["node_modules", "apps/*/node_modules", "packages/*/node_modules"]`.
+Do not watch their contents as inputs. A missing workspace install then
+marks the provider stale, but a generated file written there by Prisma does
+not. Keep one provider for the workspace lockfile.
 
 Prefer package-manager configuration files for install policy instead of
 adding flags to mise commands. pnpm defaults `preferFrozenLockfile` to `true`;
@@ -163,16 +211,20 @@ install dependencies across all packages.
 
 ## Task files
 
-Keep short commands in `mise.toml`. Put file tasks in `scripts/`, not
-`mise-tasks/` or `.mise/tasks/`. Configure discovery:
+Keep short commands in `mise.toml`. Move every standalone repository script
+to `.mise/tasks/`, including Node entry points and CI scripts that workflows
+call directly. Give each file a shebang and task metadata; use `#USAGE` for
+flags and arguments that mise parses. Put CI-only tasks under
+`.mise/tasks/ci/` with `#MISE hide=true`. Imported modules are not tasks;
+keep them with their consumer. Update every caller when moving an entry
+point. Do not leave a forwarding script or a duplicate `node scripts/...`
+command.
 
-```toml
-[task_config]
-includes = ["scripts"]
-```
-
-Use a file only for complex operations. Keep simple setup sequences in
-TOML; name a setup file `scripts/setup` if setup needs a file.
+If a workflow calls a task file before mise setup, use the same executable
+file and document its required environment and arguments. A direct call
+does not apply mise dependency resolution, environment loading, or `#USAGE`
+argument parsing. Keep those differences explicit; do not write a second
+implementation for CI.
 
 Invoke executable scripts by path. Let the shebang select the interpreter;
 do not prepend `bash`, `sh`, or `node`.
@@ -181,7 +233,7 @@ Make file tasks executable and give them a shebang. Use `#MISE` metadata for
 descriptions, task-specific tools, dependencies, sources, outputs, caching,
 and environment settings. Use `#USAGE` for arguments, flags, defaults,
 validation, and help. Read parsed `usage_*` variables instead of implementing
-an argument parser. For example, `scripts/generate` can contain:
+an argument parser. For example, `.mise/tasks/generate` can contain:
 
 ```bash
 #!/usr/bin/env bash
@@ -301,6 +353,16 @@ changed packages and their downstream dependents without selecting the root
 test aggregate. Use `--affected-explain --dry-run` to inspect selection.
 This project filter is separate from hk's file selection.
 
+Use `[task_config].global_inputs` for root files that can affect every
+workspace, such as the root manifest, tool lockfile, workspace config, and
+package-manager lockfile. Use `input_groups` for reusable task source lists,
+not as a substitute for repository-wide affected selection. Global inputs
+also affect task freshness; verify that manual deploy and dev operations
+still run when requested. For a branch check, pass the comparison ref with
+`--affected-base origin/main`. For shared root filenames, use root-anchored
+selectors for affected selection and verify their interpretation separately
+from task source globs.
+
 Use `//...:<task>` for repository-wide aggregates, including deeply nested
 projects, instead of separate patterns for apps and packages. Use optional
 patterns where operations legitimately do not exist; do not hide a missing
@@ -331,9 +393,17 @@ Run hk once per root check, with package rules composed through hk.
 Declare the builds and generators that checks need as mise task
 prerequisites. Use direct generation prerequisites for package and root
 tasks. Consumer builds must also declare the generation they need.
-Use the hook from `hk install --mise` as supplied. It runs through `mise x`
-with normal dependency preparation. Do not rewrite it or make hk run
-builds or generators.
+Keep Git pre-commit staged-only and independent of installs, builds, and
+generators. A staged whitespace check is sufficient. `HK_MISE=1` is still
+the normal setting for prepared checks. The hook installer example scopes
+`HK_MISE=0` to installation of a native hook; it does not disable hk's mise
+integration elsewhere. Do not use `hk install --mise` for a dependency-free
+hook unless you verify its wrapper does not trigger automatic installs.
+
+Keep each workspace's check policy in its own `hk.pkl`. Share stable tool
+helpers, not a base workspace config that makes local check selection hard
+to see. Run cross-workspace analyses, such as dependency-cycle checks, once
+from the root so imports across workspace boundaries are visible.
 
 In hk 2.4.0, `HK_MISE=1` also loads the Mise environment for each step's
 working directory, once per directory per hk run. Steps scoped by
@@ -351,6 +421,28 @@ CI installs declared tools and runs `mise run check --all` and
 `mise run test` separately. Run `e2e` when required. Do not duplicate checks
 in workflow YAML. With `CI` set, the postinstall hook must not install Git
 hooks.
+
+### CI organization
+
+- Let the consuming task graph request builds and code generation. Do not
+  add a standalone build job just to prepare test jobs. If maintenance only
+  warms the artifact cache, run `mise run '//...:build'`, not the tests.
+- Keep workflow YAML for job policy and ordering. Use hidden `ci:*` tasks
+  for container and deployment mechanics. Start independent setup work in
+  parallel. For a background backend container, complete the startup step
+  only after a bounded health probe passes. Use a separate wait step before
+  the first consumer. Use runner teardown for cleanup only when runners are
+  disposable. Keep deployment selection separate from execution; use mise's
+  affected results to select apps and pass explicit deployment targets.
+- Cache the installed workspace and mise dependency-provider state together.
+  Check freshness after restore. Restore the pnpm store as the fallback,
+  not as proof that workspace installs exist. Use tool-reported cache paths
+  or tool defaults instead of duplicate path conventions.
+- Share report and cache policy at workflow level. For example, put reports
+  in `.mise/reports/` and assign a distinct `MISE_TASK_REPORT_FILE` to each
+  reported invocation. One shared filename overwrites earlier reports.
+  Upload reports to the configured collector once. A cached test can restore
+  its report, but does not emit fresh telemetry or exercise retries.
 
 ## Audit and verification
 
